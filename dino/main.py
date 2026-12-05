@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import random
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -16,6 +17,7 @@ from .domain import config
 from .domain.world import World
 from .application.ports import HighScoreStore
 from .infrastructure.high_score import BrowserHighScoreStore, JsonHighScoreStore
+from .infrastructure.frame_clock import FixedStepClock
 from .infrastructure.image_store import ImageStore
 from .infrastructure.keyboard import to_command
 from .infrastructure.sound import PygameSoundPlayer
@@ -57,10 +59,13 @@ async def run(max_frames: Optional[int] = None) -> None:
     renderer = PygameRenderer(screen, images, ROOT / "04B_19.TTF", show_quit=not WEB)
     session = GameSession(lambda: World(images, rng), sound, scores)
 
+    steps = FixedStepClock(1 / FPS)
     frames = 0
     running = True
     while running and (max_frames is None or frames < max_frames):
-        clock.tick(FPS)
+        if not WEB:
+            clock.tick(FPS)  # trên web trình duyệt tự giữ nhịp vẽ; chờ thêm chỉ làm rớt khung
+        changed = frames == 0
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
@@ -71,10 +76,14 @@ async def run(max_frames: Optional[int] = None) -> None:
                 running = WEB  # trên web không có cửa sổ để đóng: bỏ qua Esc
             elif command is not None:
                 session.handle(command)
+                changed = True
 
-        session.tick()
-        renderer.render(session.view())
-        pygame.display.flip()
+        for _ in range(steps.steps(time.perf_counter())):
+            session.tick()
+            changed = True
+        if changed:  # web gọi vòng lặp nhanh hơn nhịp game: khung không đổi thì khỏi vẽ lại
+            renderer.render(session.view())
+            pygame.display.flip()
         frames += 1
         await asyncio.sleep(0)  # nhường trình duyệt; trên desktop gần như không tốn gì
 

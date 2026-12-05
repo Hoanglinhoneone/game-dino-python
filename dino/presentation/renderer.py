@@ -1,7 +1,7 @@
 """Vẽ một `FrameView` ra màn hình pygame: sprite trước, chữ HUD sau,
 và hộp thoại điểm đè lên khung hình đã dừng khi thua."""
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import pygame
 
@@ -46,6 +46,7 @@ PANEL_RADIUS = 14
 TITLE_COLOR = (200, 40, 40)
 RECORD_COLOR = (220, 140, 0)
 HINT_COLOR = (90, 90, 90)
+TEXT_CACHE_LIMIT = 256  # số ảnh chữ giữ lại; đầy thì xóa hết làm lại (điểm đổi liên tục)
 
 
 class PygameRenderer:
@@ -59,6 +60,8 @@ class PygameRenderer:
         self._font = pygame.font.Font(str(font_path), FONT_SIZE)
         self._big_font = pygame.font.Font(str(font_path), BIG_FONT_SIZE)
         self._small_font = pygame.font.Font(str(font_path), SMALL_FONT_SIZE)
+        # Dựng chữ thành ảnh khá tốn (nhất là trên web); chữ nào đã dựng thì dùng lại
+        self._text_cache: Dict[Tuple[int, str, Tuple[int, int, int]], pygame.Surface] = {}
 
     def render(self, frame: FrameView) -> None:
         for sprite in frame.sprites:
@@ -117,8 +120,9 @@ class PygameRenderer:
     def _key_row(self, controls, center: Tuple[int, int]) -> None:
         """Một hàng "PHÍM hành động" đặt nối nhau, căn giữa."""
         gap = 28
-        parts = [(self._small_font.render(key, True, KEY_COLOR),
-                  self._small_font.render(action, True, HINT_COLOR)) for key, action in controls]
+        parts = [(self._render_text(self._small_font, key, KEY_COLOR),
+                  self._render_text(self._small_font, action, HINT_COLOR))
+                 for key, action in controls]
         width = sum(k.get_width() + 8 + a.get_width() for k, a in parts) + gap * (len(parts) - 1)
         x = center[0] - width // 2
         for key, action in parts:
@@ -138,7 +142,7 @@ class PygameRenderer:
 
     def _draw_muted(self, hud: HudView) -> None:
         if hud.muted:
-            image = self._small_font.render(MUTED_TEXT, True, TEXT_COLOR)
+            image = self._render_text(self._small_font, MUTED_TEXT, TEXT_COLOR)
             width, height = self._screen.get_size()
             self._screen.blit(image, image.get_rect(bottomright=(width - 6, height - 6)))
 
@@ -172,14 +176,24 @@ class PygameRenderer:
 
     # ------------------------------------------------------------ chữ
     def _text(self, text: str, pos: Tuple[int, int]) -> None:
-        self._screen.blit(self._font.render(text, True, TEXT_COLOR), pos)
+        self._screen.blit(self._render_text(self._font, text, TEXT_COLOR), pos)
 
     def _at(self, text: str, font: pygame.font.Font, color: Tuple[int, int, int],
             **anchor: Tuple[int, int]) -> None:
-        image = font.render(text, True, color)
+        image = self._render_text(font, text, color)
         self._screen.blit(image, image.get_rect(**anchor))
 
     def _centered(self, text: str, font: pygame.font.Font,
                   color: Tuple[int, int, int], center: Tuple[int, int]) -> None:
-        image = font.render(text, True, color)
+        image = self._render_text(font, text, color)
         self._screen.blit(image, image.get_rect(center=center))
+
+    def _render_text(self, font: pygame.font.Font, text: str,
+                     color: Tuple[int, int, int]) -> pygame.Surface:
+        key = (id(font), text, color)
+        image = self._text_cache.get(key)
+        if image is None:
+            if len(self._text_cache) >= TEXT_CACHE_LIMIT:
+                self._text_cache.clear()
+            image = self._text_cache[key] = font.render(text, True, color)
+        return image
