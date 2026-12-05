@@ -23,6 +23,8 @@ if [[ "${1:-}" == "--serve" ]]; then
   "$PY" -m pygbag --title "T-Rex of PTITer" --ume_block 0 "$SRC"
 else
   "$PY" -m pygbag --title "T-Rex of PTITer" --build --archive "$SRC"
+  "$PY" packaging/patch_web_page.py "$SRC/build/web/index.html"
+  (cd "$SRC/build/web" && zip -q ../web.zip index.html)   # cập nhật trang đã sửa vào gói zip
   mkdir -p dist && cp "$SRC/build/web.zip" "dist/T-Rex-of-PTITer-web.zip"
   echo "Xong: dist/T-Rex-of-PTITer-web.zip (upload lên itch.io)"
 fi
